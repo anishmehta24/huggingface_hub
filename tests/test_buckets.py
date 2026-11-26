@@ -658,6 +658,28 @@ def test_execute_plan_rejects_path_traversal(tmp_path):
     assert outside.exists()  # not deleted
 
 
+def test_execute_plan_download_keeps_remote_mtime(tmp_path):
+    # Downloaded files must get the remote mtime, otherwise syncing them back sees them as "local newer".
+    def fake_download(bucket_id, files):
+        for _, local_file in files:
+            with open(local_file, "w") as f:
+                f.write("x")
+
+    api = MagicMock()
+    api.download_bucket_files.side_effect = fake_download
+    remote_mtime = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    plan = SyncPlan(
+        source="hf://buckets/user/bucket",
+        dest=str(tmp_path),
+        timestamp="2026-01-01T00:00:00+00:00",
+        operations=[
+            SyncOperation(action="download", path="sub/file.txt", size=1, remote_mtime=remote_mtime.isoformat())
+        ],
+    )
+    _execute_plan(plan, api)
+    assert (tmp_path / "sub" / "file.txt").stat().st_mtime == remote_mtime.timestamp()
+
+
 @pytest.mark.parametrize(
     "kwargs, path, expected",
     [

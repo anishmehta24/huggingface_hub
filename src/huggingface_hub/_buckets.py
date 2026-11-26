@@ -949,6 +949,7 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
 
         # Collect download operations
         download_files: list[tuple[str | BucketFile, str | Path]] = []
+        remote_mtimes: list[tuple[str, float]] = []
         delete_files: list[str] = []
 
         for op in plan.operations:
@@ -958,6 +959,8 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
                 os.makedirs(os.path.dirname(local_file), exist_ok=True)
                 if verbose:
                     print(f"  Downloading: {op.path} ({op.reason})")
+                if op.remote_mtime is not None:
+                    remote_mtimes.append((local_file, datetime.fromisoformat(op.remote_mtime).timestamp()))
                 # Use BucketFile when available (avoids extra metadata fetch per file)
                 if op.bucket_file is not None:
                     download_files.append((op.bucket_file, local_file))
@@ -977,6 +980,10 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
             if status:
                 status.done(f"Downloading {len(download_files)} files")
             api.download_bucket_files(bucket_id, download_files)
+            # Keep the remote mtime so that the next sync, in either direction, sees these files as unchanged
+            for local_file, mtime in remote_mtimes:
+                if os.path.isfile(local_file):
+                    os.utime(local_file, (mtime, mtime))
 
         # Execute deletes
         if status and delete_files:
