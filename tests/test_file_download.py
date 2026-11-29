@@ -1505,6 +1505,20 @@ class TestCreateSymlink:
             with pytest.raises(FileExistsError):
                 _create_symlink(src, dst)
 
+    @pytest.mark.skipif(os.name != "nt", reason="Windows-specific test.")
+    def test_create_symlink_copy_long_path(self, tmp_path: Path, mocker) -> None:
+        """The temporary copy must not push a destination just under MAX_PATH above it."""
+        mocker.patch("huggingface_hub.file_download.are_symlinks_supported", return_value=False)
+        move = mocker.patch("huggingface_hub.file_download.shutil.move", side_effect=shutil.move)
+        src = tmp_path / "blob"
+        src.write_text("content")
+        dst = tmp_path / ("a" * (240 - len(str(tmp_path)) - 1))
+
+        _create_symlink(str(src), str(dst), new_blob=True)
+
+        assert dst.read_text() == "content"
+        assert move.call_args.args[1].startswith("\\\\?\\")
+
     def test_create_symlink_relative_src(self) -> None:
         """Regression test for #1388.
 
